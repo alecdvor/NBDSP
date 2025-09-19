@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tone.js Modular Synthesizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --rete-background-color: #1f2937; /* gray-800 */
+            --rete-node-background-color: #374151; /* gray-700 */
+            --rete-node-text-color: #f3f4f6; /* gray-100 */
+            --rete-connection-color: #6366f1; /* indigo-500 */
+            --rete-socket-background-color: #111827; /* gray-900 */
+            --rete-socket-outline-color: #4f46e5; /* indigo-600 */
+            --rete-control-background-color: #4b5563; /* gray-600 */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #111827; /* gray-900 */
+            color: #d1d5db; /* gray-300 */
+        }
+        #rete-container {
+            width: 100%;
+            height: 100%;
+            background-color: var(--rete-background-color);
+            background-image:
+                linear-gradient(rgba(255,255,255,0.07) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.07) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        .node {
+            background: var(--rete-node-background-color) !important;
+            border-radius: 10px !important;
+            border: 1px solid #4b5563 !important;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+        .node .title {
+            color: var(--rete-node-text-color) !important;
+            font-weight: 600;
+            background-color: #4b5563 !important; /* gray-600 */
+            border-bottom: 1px solid #4b5563 !important;
+        }
+        .socket {
+            background: var(--rete-socket-background-color) !important;
+            border: 2px solid var(--rete-socket-outline-color) !important;
+        }
+        .connection .main-path {
+            stroke: var(--rete-connection-color) !important;
+            stroke-width: 3px !important;
+        }
+        .control input, .control select {
+            background-color: var(--rete-control-background-color) !important;
+            color: var(--rete-node-text-color) !important;
+            border-radius: 5px !important;
+            border: 1px solid #6b7280 !important;
+            width: 100% !important;
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen overflow-hidden">
+
+    <!-- Header -->
+    <header class="bg-gray-800 text-white p-4 shadow-md z-10 flex items-center justify-between">
+        <div>
+            <h1 class="text-2xl font-bold">Modular Synth</h1>
+            <p class="text-sm text-gray-400">Built with Rete.js & Tone.js</p>
+        </div>
+        <div class="flex items-center space-x-4">
+             <button id="start-audio" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 rounded-lg font-semibold transition-all duration-200 shadow-lg disabled:bg-gray-500 disabled:cursor-not-allowed">
+                Start Audio
+            </button>
+            <button id="play-note" class="px-6 py-4 bg-green-500 hover:bg-green-600 rounded-lg font-bold text-lg transition-all duration-200 transform hover:scale-105 shadow-xl disabled:bg-gray-500 disabled:cursor-not-allowed" disabled>
+                Play Note (C4)
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow flex">
+        <!-- Rete.js Editor -->
+        <div id="rete-container" class="w-full h-full"></div>
+    </main>
+
+    <script type="module">
+        // Import necessary libraries from a CDN
+        import { NodeEditor, GetSchemes, ClassicPreset } from "https://esm.sh/rete@2.0.3";
+        import { AreaPlugin, AreaExtensions } from "https://esm.sh/rete-area-plugin@2.0.2";
+        import { ConnectionPlugin, Presets as ConnectionPresets } from "https://esm.sh/rete-connection-plugin@2.0.2";
+        import { VuePlugin, Presets as VuePresets } from "https://esm.sh/rete-vue-plugin@2.0.3";
+        import * as Tone from "https://esm.sh/tone@15.0.4";
+
+        // Define a custom socket type for audio connections
+        const audioSocket = new ClassicPreset.Socket("Audio");
+
+        // --- Rete.js Components (Nodes) ---
+
+        // 1. Oscillator Node: Generates a basic tone
+        class OscillatorComponent extends ClassicPreset.Node {
+            constructor(initialProps) {
+                super("Oscillator");
+                // Store the Tone.js object instance here
+                this.toneNode = new Tone.Oscillator({
+                    frequency: initialProps?.frequency || 440,
+                    type: initialProps?.type || 'sine'
+                }).start();
+                
+                // Define inputs, outputs, and controls for the node
+                this.addOutput("output", new ClassicPreset.Output(audioSocket, "Audio"));
+                
+                // Control for frequency
+                this.addControl("frequency", new ClassicPreset.InputControl("number", {
+                    initial: this.toneNode.frequency.value,
+                    change: (value) => {
+                        this.toneNode.frequency.rampTo(value, 0.1);
+                    }
+                }));
+
+                // Control for oscillator type (sine, square, etc.)
+                const typeControl = {
+                    template: `<select :value="type" @change="onChange($event.target.value)"><option v-for="t in types" :key="t" :value="t">{{ t }}</option></select>`,
+                    props: ['type', 'types', 'onChange'],
+                    emits: [],
+                    data: () => ({ type: this.toneNode.type, types: ['sine', 'triangle', 'square', 'sawtooth'] }),
+                    methods: {
+                        onChange(value) {
+                            this.type = value;
+                            this.toneNode.type = value;
+                        }
+                    }
+                };
+                this.addControl("type", new ClassicPreset.InputControl("text", {
+                    initial: this.toneNode.type,
+                    vueComponent: typeControl
+                }));
+            }
+        }
+        
+        // 2. Amplitude Envelope Node: Controls the volume over time (ADSR)
+        class EnvelopeComponent extends ClassicPreset.Node {
+            constructor(initialProps) {
+                super("Envelope");
+                this.toneNode = new Tone.AmplitudeEnvelope(initialProps || {
+                    attack: 0.1,
+                    decay: 0.2,
+                    sustain: 0.5,
+                    release: 0.8,
+                });
+
+                this.addInput("input", new ClassicPreset.Input(audioSocket, "Audio"));
+                this.addOutput("output", new ClassicPreset.Output(audioSocket, "Audio"));
+
+                // ADSR Controls
+                this.addControl("attack", new ClassicPreset.InputControl("number", { initial: this.toneNode.attack, change: val => this.toneNode.attack = val }));
+                this.addControl("decay", new ClassicPreset.InputControl("number", { initial: this.toneNode.decay, change: val => this.toneNode.decay = val }));
+                this.addControl("sustain", new ClassicPreset.InputControl("number", { initial: this.toneNode.sustain, change: val => this.toneNode.sustain = val, min: 0, max: 1 }));
+                this.addControl("release", new ClassicPreset.InputControl("number", { initial: this.toneNode.release, change: val => this.toneNode.release = val }));
+            }
+        }
+
+        // 3. Destination Node: Represents the final output (speakers)
+        class DestinationComponent extends ClassicPreset.Node {
+            constructor() {
+                super("Destination");
+                // This node represents the global Tone.Destination
+                this.toneNode = Tone.Destination;
+
+                this.addInput("input", new ClassicPreset.Input(audioSocket, "Audio"));
+                
+                // Master Volume Control
+                const initialVolume = Tone.Destination.volume.value;
+                this.addControl("volume", new ClassicPreset.InputControl("number", {
+                    initial: initialVolume,
+                    change: (value) => {
+                       Tone.Destination.volume.rampTo(value, 0.1);
+                    }
+                }));
+            }
+        }
+        
+        // --- Main Application Setup ---
+        
+        const container = document.getElementById("rete-container");
+        const editor = new NodeEditor();
+        const area = new AreaPlugin(container);
+        const connection = new ConnectionPlugin();
+        const vuePlugin = new VuePlugin();
+        
+        // Use Vue for rendering nodes and controls
+        area.use(vuePlugin);
+
+        editor.use(area);
+        area.use(connection);
+
+        // Apply custom presets for rendering
+        connection.addPreset(ConnectionPresets.classic.setup());
+        vuePlugin.addPreset(VuePresets.classic.setup());
+
+        // This allows nodes to be added via a right-click context menu
+        AreaExtensions.selectableNodes(area, AreaExtensions.simpleNodesOrder, {
+            accumulate: { active: true, key: 'Control' }
+        });
+        AreaExtensions.simpleNodesOrder(area);
+        const
+         contextMenu = AreaExtensions.contextMenu(area);
+        area.use(contextMenu);
+
+        // Create instances of our custom components
+        const oscComponent = new OscillatorComponent();
+        const envComponent = new EnvelopeComponent();
+        const destComponent = new DestinationComponent();
+
+        // Register components with the editor
+        editor.addPipe(context => {
+            // When a node is created...
+            if (['nodecreate'].includes(context.type) && context.data.label) {
+                const { label } = context.data;
+                const node = (
+                    label === 'Oscillator' ? new OscillatorComponent()
+                    : label === 'Envelope' ? new EnvelopeComponent()
+                    : label === 'Destination' ? new DestinationComponent()
+                    : null
+                );
+                if (node) return { ...context.data, node };
+            }
+
+            // When a node is removed, dispose its Tone.js object to free up resources
+            if (context.type === 'noderemove') {
+                const node = context.data;
+                if (node.toneNode && typeof node.toneNode.dispose === 'function') {
+                    // Don't dispose the global Destination object
+                    if (node.label !== 'Destination') {
+                        node.toneNode.dispose();
+                    }
+                }
+            }
+            
+            // When a connection is made, connect the Tone.js nodes
+            if (context.type === 'connectioncreate') {
+                const connection = context.data;
+                const sourceNode = editor.getNode(connection.source);
+                const targetNode = editor.getNode(connection.target);
+                if (sourceNode && targetNode && sourceNode.toneNode && targetNode.toneNode) {
+                    sourceNode.toneNode.connect(targetNode.toneNode);
+                }
+            }
+
+            // When a connection is removed, disconnect the Tone.js nodes
+            if (context.type === 'connectionremove') {
+                const connection = context.data;
+                const sourceNode = editor.getNode(connection.source);
+                const targetNode = editor.getNode(connection.target);
+                if (sourceNode && targetNode && sourceNode.toneNode && targetNode.toneNode) {
+                     // Check if disconnect method exists
+                    if (typeof sourceNode.toneNode.disconnect === 'function') {
+                        sourceNode.toneNode.disconnect(targetNode.toneNode);
+                    }
+                }
+            }
+            return context;
+        });
+        
+        // Populate the context menu
+        contextMenu.addPreset(VuePresets.contextMenu.setup({
+            items: VuePresets.classic.contextMenu.items({
+                'Oscillator': () => oscComponent,
+                'Envelope': () => envComponent,
+                'Destination': () => destComponent
+            })
+        }));
+
+        // --- Initial Synth Patch ---
+        async function createInitialPatch() {
+            const osc1 = await oscComponent.createNode({ frequency: 220, type: 'sawtooth' });
+            const env1 = await envComponent.createNode();
+            const dest = await destComponent.createNode();
+
+            await editor.addNode(osc1);
+            await editor.addNode(env1);
+            await editor.addNode(dest);
+
+            await editor.addConnection(new ClassicPreset.Connection(osc1, "output", env1, "input"));
+            await editor.addConnection(new ClassicPreset.Connection(env1, "output", dest, "input"));
+
+            await area.translate(osc1.id, { x: 100, y: 100 });
+            await area.translate(env1.id, { x: 400, y: 150 });
+            await area.translate(dest.id, { x: 700, y: 200 });
+        }
+        
+        await createInitialPatch();
+
+        // --- UI Event Listeners ---
+        const startButton = document.getElementById('start-audio');
+        const playButton = document.getElementById('play-note');
+
+        startButton.addEventListener('click', async () => {
+            await Tone.start();
+            console.log('AudioContext started');
+            startButton.disabled = true;
+            startButton.textContent = "Audio Ready";
+            playButton.disabled = false;
+        });
+
+        playButton.addEventListener('click', () => {
+            // Find all envelope nodes in the editor
+            const envelopeNodes = editor.getNodes().filter(node => node instanceof EnvelopeComponent);
+            
+            if (envelopeNodes.length > 0) {
+                // Trigger the attack and release for each envelope
+                envelopeNodes.forEach(node => {
+                    node.toneNode.triggerAttackRelease("C4", "8n", Tone.now());
+                });
+            } else {
+                console.warn("No Envelope node found to trigger.");
+            }
+        });
+
+        // Finalize setup
+        AreaExtensions.zoomAt(area, editor.getNodes());
+
+    </script>
+</body>
+</html>
