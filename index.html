@@ -206,25 +206,8 @@
          contextMenu = AreaExtensions.contextMenu(area);
         area.use(contextMenu);
 
-        // Create instances of our custom components
-        const oscComponent = new OscillatorComponent();
-        const envComponent = new EnvelopeComponent();
-        const destComponent = new DestinationComponent();
-
         // Register components with the editor
         editor.addPipe(context => {
-            // When a node is created...
-            if (['nodecreate'].includes(context.type) && context.data.label) {
-                const { label } = context.data;
-                const node = (
-                    label === 'Oscillator' ? new OscillatorComponent()
-                    : label === 'Envelope' ? new EnvelopeComponent()
-                    : label === 'Destination' ? new DestinationComponent()
-                    : null
-                );
-                if (node) return { ...context.data, node };
-            }
-
             // When a node is removed, dispose its Tone.js object to free up resources
             if (context.type === 'noderemove') {
                 const node = context.data;
@@ -264,17 +247,17 @@
         // Populate the context menu
         contextMenu.addPreset(VuePresets.contextMenu.setup({
             items: VuePresets.classic.contextMenu.items({
-                'Oscillator': () => oscComponent,
-                'Envelope': () => envComponent,
-                'Destination': () => destComponent
+                'Oscillator': () => new OscillatorComponent(),
+                'Envelope': () => new EnvelopeComponent(),
+                'Destination': () => new DestinationComponent()
             })
         }));
 
         // --- Initial Synth Patch ---
         async function createInitialPatch() {
-            const osc1 = await oscComponent.createNode({ frequency: 220, type: 'sawtooth' });
-            const env1 = await envComponent.createNode();
-            const dest = await destComponent.createNode();
+            const osc1 = new OscillatorComponent({ frequency: 220, type: 'sawtooth' });
+            const env1 = new EnvelopeComponent();
+            const dest = new DestinationComponent();
 
             await editor.addNode(osc1);
             await editor.addNode(env1);
@@ -322,4 +305,5 @@
     </script>
 </body>
 </html>
+
 
